@@ -19,7 +19,7 @@ echo "[vt2-entrypoint] media files: $(ls -1 "$MEDIA_DIR"/*.mp4 2>/dev/null | wc 
 
 on_fail() {
   local rc=$?
-  echo "vla-vt2 smoke job failed with exit code ${rc}" > /opt/ml/output/failure || true
+  echo "vla-017-vt2 smoke job failed with exit code ${rc}" > /opt/ml/output/failure || true
   exit "$rc"
 }
 trap on_fail ERR

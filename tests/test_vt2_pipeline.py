@@ -22,6 +22,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from runtime.h200_smoke_runner import balanced_option_permutations, build_symmetric_2x2_mcq
 from runtime.tools.causal_audit import build_ffmpeg_mask_command, evaluate_causal_audit
 from runtime.tools.graph_builder import (
     ALLEN_RELATIONS,
@@ -299,6 +300,31 @@ class TestVideoThinkerV2Pipeline(unittest.TestCase):
             self.assertEqual(bad_reward["vis_ok"], 0.0)
             self.assertEqual(bad_reward["hallucinated_spans"], [[56.0, 58.0]])
             self.assertEqual(bad_reward["e_combined"], 0.0)
+
+    def test_symmetric_2x2_mcq_and_balanced_permutations(self) -> None:
+        q, opts, gt = build_symmetric_2x2_mcq(
+            fact_1="a yellow lemon is held near a wok",
+            foil_1="a green lime is held near a pot",
+            fact_2="cooked noodles move into a black plate",
+            foil_2="cooked rice moves into a white bowl",
+            question="Which option matches two details visible in the video?",
+            seed_key="unit_test_vid",
+        )
+        self.assertEqual(set(opts.keys()), {"A", "B", "C", "D"})
+        self.assertIn("yellow lemon", opts[gt])
+        self.assertIn("black plate", opts[gt])
+        # Strict 2:2 clause frequency balance eliminates text-only plurality voting
+        all_vals = list(opts.values())
+        self.assertEqual(sum("yellow lemon" in v for v in all_vals), 2)
+        self.assertEqual(sum("green lime" in v for v in all_vals), 2)
+        self.assertEqual(sum("black plate" in v for v in all_vals), 2)
+        self.assertEqual(sum("white bowl" in v for v in all_vals), 2)
+
+        # Balanced permutations place GT on A, B, C, D exactly twice each across 8 trials
+        trials = balanced_option_permutations(opts, gt, num_trials=8, seed=7)
+        self.assertEqual(len(trials), 8)
+        counts = {letter: sum(exp == letter for _, exp in trials) for letter in ("A", "B", "C", "D")}
+        self.assertEqual(counts, {"A": 2, "B": 2, "C": 2, "D": 2})
 
 
 if __name__ == "__main__":
