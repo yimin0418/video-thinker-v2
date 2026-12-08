@@ -1,0 +1,13 @@
+# H200 SageMaker runtime image for Video-Thinker v2 (built on cached vla-mt vLLM + ffmpeg base).
+FROM 124224456861.dkr.ecr.us-west-2.amazonaws.com/vla-mt:readers-20261201-r4
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH="/opt/vt2"
+
+WORKDIR /opt/vt2
+COPY runtime/ /opt/vt2/runtime/
+COPY source/ /opt/vt2/source/
+RUN chmod +x /opt/vt2/runtime/h200_entrypoint.sh /opt/vt2/runtime/tools/zoom_clip.py
+
+ENTRYPOINT ["bash", "/opt/vt2/runtime/h200_entrypoint.sh"]
