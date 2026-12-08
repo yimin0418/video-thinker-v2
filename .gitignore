@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# OS & editor
+.DS_Store
+.idea/
+.vscode/
+
+# Large media & mounted read-only video pools (never commit raw videos!)
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+videos_ro/
+
+# Generated intermediate pipeline runs & local verifier logs
+artifacts/graphs/
+artifacts/demo_graph.json
+logs/
+.viewed_log.json
+*.log

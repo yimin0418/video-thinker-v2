@@ -1,0 +1,45 @@
+{
+  "task_id": "vt2_demo_cooking_001_q01",
+  "video_id": "demo_cooking_001",
+  "task_type": "mcq",
+  "answer": "A",
+  "certified_evidence_spans": {
+    "ev_1": [
+      [
+        2.0,
+        12.0
+      ]
+    ],
+    "ev_3": [
+      [
+        24.0,
+        34.0
+      ]
+    ],
+    "ev_5": [
+      [
+        42.0,
+        54.0
+      ]
+    ]
+  },
+  "evidence_captions": {
+    "ev_1": "A chef cracks two eggs into a glass mixing bowl and whisks them with flour.",
+    "ev_3": "The chef pours melted butter into the batter and folds it gently with a silicone spatula.",
+    "ev_5": "The chef switches the oven dial to 180 degrees Celsius and places the round baking pan inside."
+  },
+  "causal_audit": {
+    "task_id": "vt2_demo_cooking_001_q01",
+    "full_video_acc": 0.75,
+    "text_only_acc": 0.25,
+    "single_frame_acc": 0.25,
+    "shuffled_frame_acc": 0.375,
+    "is_temporal_order_task": true,
+    "leave_one_slot_out_acc": {
+      "ev_1": 0.25,
+      "ev_3": 0.25,
+      "ev_5": 0.25
+    },
+    "student_pass_rate": 0.5
+  }
+}

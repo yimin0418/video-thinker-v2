@@ -1,0 +1,11 @@
+name = "video-thinker-v2"
+version = "0.1.0"
+description = "Video-Thinker v2: Causally Certified, Visibility-Audited Video Reasoning Tasks in Harbor Format"
+
+[environment]
+base_image = "vt2-runtime:latest"
+video_volume_host = "${VT2_HOST_VIDEOS_DIR:-./videos_ro}"
+video_volume_container = "/mnt/videos_ro"
+read_only_videos = true
+agent_network_disabled = true
+verifier_judge_endpoint = "${VT2_VERIFIER_JUDGE_URL:-}"

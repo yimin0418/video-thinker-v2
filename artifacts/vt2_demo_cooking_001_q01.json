@@ -1,0 +1,67 @@
+{
+  "task_id": "vt2_demo_cooking_001_q01",
+  "video_id": "demo_cooking_001",
+  "video_uri": "/mnt/videos_ro/demo_cooking_001.mp4",
+  "duration_sec": 75.0,
+  "num_overview_frames": 16,
+  "task_type": "mcq",
+  "route": "route_rl",
+  "capability_tags": [
+    "temporal_order",
+    "multi_hop_causal",
+    "observability_contract"
+  ],
+  "question": "Which sequence accurately captures all batter preparation and baking steps shown before the finished cake is removed?",
+  "options": {
+    "A": "Whisking eggs with flour, folding melted butter into the batter, and baking in a 180 C oven.",
+    "B": "Folding melted butter into dry flour directly without whisking eggs, then baking in a 180 C oven.",
+    "C": "Whisking eggs with flour and placing the batter straight into a 180 C oven without adding melted butter.",
+    "D": "Whisking eggs with flour and folding melted butter into the batter, then leaving the bowl on the counter without baking."
+  },
+  "answer": "A",
+  "certified_evidence_spans": {
+    "ev_1": [[2.0, 12.0]],
+    "ev_3": [[24.0, 34.0]],
+    "ev_5": [[42.0, 54.0]]
+  },
+  "evidence_captions": {
+    "ev_1": "A chef cracks two eggs into a glass mixing bowl and whisks them with flour.",
+    "ev_3": "The chef pours melted butter into the batter and folds it gently with a silicone spatula.",
+    "ev_5": "The chef switches the oven dial to 180 degrees Celsius and places the round baking pan inside."
+  },
+  "causal_audit": {
+    "task_id": "vt2_demo_cooking_001_q01",
+    "full_video_acc": 0.75,
+    "text_only_acc": 0.25,
+    "single_frame_acc": 0.25,
+    "shuffled_frame_acc": 0.375,
+    "is_temporal_order_task": true,
+    "leave_one_slot_out_acc": {
+      "ev_1": 0.25,
+      "ev_3": 0.25,
+      "ev_5": 0.25
+    },
+    "student_pass_rate": 0.5
+  },
+  "oracle_solution": {
+    "evidence": [
+      {
+        "start": 2.0,
+        "end": 12.0,
+        "caption": "The chef cracks two eggs into a glass bowl and whisks them with flour."
+      },
+      {
+        "start": 24.0,
+        "end": 34.0,
+        "caption": "The chef pours melted butter into the batter and folds it with a spatula."
+      },
+      {
+        "start": 42.0,
+        "end": 54.0,
+        "caption": "The chef sets the oven to 180 C and places the baking pan inside."
+      }
+    ],
+    "reasoning": "Integrating all three inspected intervals confirms that the chef first whisks eggs with flour (2-12s), then folds in melted butter (24-34s), and finally sets the oven to 180 C and puts the pan inside (42-54s), matching option A.",
+    "answer": "A"
+  }
+}

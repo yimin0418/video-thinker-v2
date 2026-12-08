@@ -1,0 +1,55 @@
+{
+  "seed_id": "vt2_demo_cooking_001",
+  "video_id": "demo_cooking_001",
+  "duration_sec": 75.0,
+  "video_uri": "/mnt/videos_ro/demo_cooking_001.mp4",
+  "segments": [
+    {
+      "id": "seg_1",
+      "start": 2.0,
+      "end": 12.0,
+      "caption": "A chef cracks two eggs into a glass mixing bowl and whisks them with flour."
+    },
+    {
+      "id": "seg_2",
+      "start": 4.0,
+      "end": 11.0,
+      "caption": "A chef whisks eggs and flour together inside a glass bowl."
+    },
+    {
+      "id": "seg_3",
+      "start": 12.0,
+      "end": 22.0,
+      "caption": "The chef sets the glass bowl on the counter and wipes the table with a blue towel."
+    },
+    {
+      "id": "seg_4",
+      "start": 24.0,
+      "end": 34.0,
+      "caption": "The chef pours melted butter into the batter and folds it gently with a silicone spatula."
+    },
+    {
+      "id": "seg_5",
+      "start": 25.0,
+      "end": 33.0,
+      "caption": "The chef adds liquid butter to the bowl."
+    },
+    {
+      "id": "seg_6",
+      "start": 42.0,
+      "end": 54.0,
+      "caption": "The chef switches the oven dial to 180 degrees Celsius and places the round baking pan inside."
+    },
+    {
+      "id": "seg_7",
+      "start": 60.0,
+      "end": 72.0,
+      "caption": "The chef removes a golden sponge cake from the oven using red oven mitts."
+    }
+  ],
+  "demo_entailment_edges": [
+    {"specific": "seg_1", "general": "seg_2", "note": "mutual entailment (same physical event)"},
+    {"specific": "seg_2", "general": "seg_1", "note": "mutual entailment (same physical event)"},
+    {"specific": "seg_4", "general": "seg_5", "note": "strictly one-way entailment (pouring melted butter and folding entails adding liquid butter)"}
+  ]
+}

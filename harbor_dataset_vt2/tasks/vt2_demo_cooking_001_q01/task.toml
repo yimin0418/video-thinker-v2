@@ -1,0 +1,21 @@
+version = "1.0"
+
+[metadata]
+task_id = "vt2_demo_cooking_001_q01"
+video_id = "demo_cooking_001"
+task_type = "mcq"
+num_required_slots = 3
+difficulty_route = "route_rl"
+tags = ["temporal_order", "multi_hop_causal", "observability_contract"]
+
+[verifier]
+timeout_sec = 120.0
+
+[agent]
+timeout_sec = 300.0
+
+[environment]
+build_timeout_sec = 60.0
+cpus = 2
+memory_mb = 4096
+storage_mb = 4096
