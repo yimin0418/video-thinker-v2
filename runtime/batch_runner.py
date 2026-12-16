@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Async batch orchestration engine for large-scale (20K+) Video-Thinker v2 synthesis.
+"""Legacy pre-annotated graph-only utility.
 
-Use Claude Code (`cc`) + `.claude/skills/` for interactive prototyping, prompt tuning,
-and bad-case auditing; invoke this async batch runner via the workflow when scaling to
-thousands of seeds to avoid slow serial conversational loops.
+Use python3 -m workflows.synthesis for question generation from a manifest,
+one video, a directory of videos, or a segment annotation.
 """
 
 from __future__ import annotations

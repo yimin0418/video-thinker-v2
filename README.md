@@ -1,80 +1,43 @@
 # Video-Thinker v2
 
-**Causally Certified, Visibility-Audited Video Reasoning Data Synthesis (`Claude Code` + `Harbor` Format)**
+Video-Thinker derives video reasoning questions from event annotations or sampled video frames. The Python workflow controls extraction, graph construction, question generation, visual screening and Harbor export. Claude Code and Codex are optional development interfaces.
 
-`Video-Thinker v2` is an open-source, reproducible data synthesis factory and **Harbor-format** task environment for video reasoning. Built around `source + runtime + skills + workflows` (natively compatible with **Claude Code (`cc`)** and adaptable to **Codex**), it packages causally verified multi-hop video reasoning tasks into standardized Harbor sandboxes for agent evaluation, zero-distillation SFT self-bootstrapping, and process-supervised GRPO reinforcement learning.
+## Start here
 
----
-
-## Core Design Pillars
-
-1. **Zero Closed-Source CoT Distillation (Self-Bootstrapping)**:
-   Uses deterministic graph truth + Harbor Verifier (`tests/test.sh`) over student rollouts to collect cold-start SFT trajectories where the student itself passes `answer_acc == 1.0`, `vis_ok == 1.0`, and `span_f1 >= 0.65`.
-2. **Observability Contract (Eliminating Out-of-View Hallucinations)**:
-   Harbor workspaces initially expose only sparse overview frames (`overview/manifest.json`). Whenever a detail falls in an unseen gap, the agent invokes the audited `zoom_clip.py` tool, which logs every inspected interval to `.viewed_log.json`. Unviewed `<time>` assertions are deterministically caught and penalized (`vis_ok = 0.0`).
-3. **Visual Causal Intervention Certification (Leave-One-Slot-Out)**:
-   Treats the Allen-algebra + atomic-entailment Video Reasoning Graph as a structured proposal generator, then enforces empirical **Three-Blind + Visual Leave-One-Slot-Out** causal intervention (`runtime/tools/causal_audit.py`) and student `pass@k` routing (`drop_too_easy` / `route_rl` / `route_sft_bootstrap`).
-4. **Anti-Spamming Span-F1 & Lexicographic Dual-Objective RL**:
-   Replaces single-sided recall `max` grounding with exact 1-to-1 Hungarian bipartite matching **Span-F1** (defeating sliding-window and duplicate-span reward hacking) inside Harbor's `/logs/verifier/reward.json`, paired with group-level **Lexicographic Advantage Redistribution** ($\lambda < 1/\sqrt{G - 1}$, strictly sign-preserving in mixed groups, non-negative tie-breaking in all-correct groups, and muted in all-incorrect groups).
-
----
-
-## Repository Structure
-
-```text
-video-thinker-v2/
-├── CLAUDE.md                           # Claude Code project instructions & invariants
-├── .claude/
-│   ├── commands/vt2-pipeline.md        # `/vt2-pipeline` slash command
-│   └── skills/                         # 5 modular Claude Code skills (symlinked at ./skills)
-│       ├── video-graph-builder/        # Allen 13 relations + atomic entailment DAG
-│       ├── counterfactual-qa-gen/      # Non-redundant sampling + slot-omission distractors
-│       ├── three-blind-auditor/        # Three-Blind + Visual Leave-One-Slot-Out + pass@k routing
-│       ├── clip-semantic-verifier/     # Counterfactual faithfulness + self-bootstrapping SFT
-│       └── harbor-task-exporter/       # Standard Harbor task export + Oracle CI gate
-├── workflows/synth_pipeline.md         # State-machine synthesis workflow
-├── source/                             # Synthesis seed pools (no raw .mp4 files in git!)
-│   ├── seeds_manifest.jsonl
-│   ├── dense_annotated/
-│   ├── raw_long_videos/
-│   ├── programmatic_3d/
-│   └── hard_cases/
-├── runtime/
-│   ├── Dockerfile                      # Unified shared base image: vt2-runtime:latest
-│   ├── batch_runner.py                 # Async concurrent batch processor for 20K+ scaling
-│   └── tools/                          # Zero-dependency pure Python 3.9+ core library
-│       ├── graph_builder.py            # Allen 13 algebra, Tarjan SCC DAG, antichain & span closure
-│       ├── metrics.py                  # Hungarian Span-F1, Visibility Contract, Lexicographic RL
-│       ├── zoom_clip.py                # Audited on-demand clip extractor (.viewed_log.json)
-│       ├── causal_audit.py             # Leave-One-Slot-Out ffmpeg masker & pass@k router
-│       ├── harbor_exporter.py          # Standard Harbor Task exporter & standalone verify.py
-│       └── multimodal_adapter.py       # Multimodal image bridge & self-bootstrapping selector
-├── harbor_dataset_vt2/                 # Exported standard Harbor dataset + sample task
-│   ├── dataset.toml
-│   └── tasks/vt2_demo_cooking_001_q01/
-├── tests/test_vt2_pipeline.py          # Unit + end-to-end Harbor Oracle & adversarial CI tests
-└── docs/                               # Research notes, pipeline analyses & design proposals (CN)
-```
-
----
-
-## Quick Start
-
-### 1. Run Verification Tests (Zero External Dependencies)
-The deterministic Python core and local Harbor Oracle CI run on standard Python 3.9+ with no `pip install` needed:
+Run these commands from the repository root with Python 3.9 or later.
 
 ```bash
+python3 -m workflows.synthesis --annotation source/dense_annotated/relations_fixture.json
+python3 -m workflows.synthesis --annotation source/dense_annotated/relations_fixture.json --replay
 python3 -m unittest discover -s tests -v
 ```
 
-### 2. Run Interactively in Claude Code (`cc`)
-```bash
-claude
-# Inside Claude Code:
-/vt2-pipeline source/dense_annotated/demo_cooking_001.json
-```
+The synthetic annotation exercises five question families without video or model dependencies. See `artifacts/synthesis/summary.json` and `artifacts/synthesis/candidates.jsonl`. Drafts are unverified. Automatically screened items require review before release. The generator never assigns SFT/RL splits from the screening score.
 
-### 3. Build Shared Docker Runtime & Mount Read-Only Video Volume
+[Workflow and CLI guide (中文)](workflows/synth_pipeline.md) · [Observation format](prompts/README.md) · [Configuration](configs/synthesis.json)
+
+| Component | Responsibility |
+| --- | --- |
+| `source/` | Video references and annotations |
+| `runtime/tools/` | Frame sampling, event graph, relation rules, model clients and Harbor utilities |
+| `runtime/model_calls.py` | Bounded retries, validated transcripts and replay |
+| `prompts/` | Caption, observation, visual comparison, question writing and blind audit templates |
+| `workflows/` | Executable orchestration, evaluation and packaging |
+| `.claude/skills/` | Optional research and development notes |
+
+## Video and H200 integration
+
+For raw video, add `--grounded` to enable visual entity linking, event comparisons, and model-written questions with program-derived answers. The H200 synthesis entrypoint accepts `VT2_GROUNDED=1` for the same path. The flag is optional and requires a multimodal backend. Check `authoring.json` for draft decisions and `tasks/` for blind audit results.
+
+For temporal ordering, `--visual-events --config configs/visual_events.json` selects distinct moments, checks neighboring frames and earlier lookalikes, and tests each initial pass again with rotated labels and new seeds. Add `--group-views` for two unordered pairs of views and `--locate-evidence` for a denser review inside each proposed interval. This path requires raw video and a multimodal backend. Its extra checks incur model calls. See the [workflow guide](workflows/synth_pipeline.md#按画面变化出排序题) for limits and replay instructions.
+
+Use ffmpeg and ffprobe with a local vLLM model or an explicitly selected compatible multimodal HTTP endpoint. The H200 image must be built with the repository root as context (`docker build -f runtime/Dockerfile.h200 .`). Its entrypoint defaults to `VT2_MODE=synthesis`. Set `VT2_MODE=legacy-smoke` for the old two-detail smoke experiment. The old `runtime.batch_runner` utility only builds graphs from existing dense annotations.
+
+## Harbor evaluation and training utilities
+
+The generated packages include a standalone verifier for exact answers, temporal matching and visibility checks. The workflow runs a dry-run packaging test with a known solution. Actual visual validation requires the source video. The optional student rollout, self-bootstrap selector and group advantage utilities are separate from question generation.
+
+### Build Shared Docker Runtime & Mount Read-Only Video Volume
 ```bash
 docker build -t vt2-runtime:latest ./runtime
 
@@ -82,16 +45,6 @@ docker build -t vt2-runtime:latest ./runtime
 export VT2_HOST_VIDEOS_DIR=/path/to/your/videos_ro
 export VT2_VERIFIER_JUDGE_URL=http://127.0.0.1:8000/v1/verify_faithfulness
 ```
-
-### 4. Batch Graph Processing Across Seed Manifest
-```bash
-python3 -m runtime.batch_runner \
-  --manifest source/seeds_manifest.jsonl \
-  --out-dir artifacts/graphs \
-  --concurrency 8
-```
-
----
 
 ## Design & Research Documentation (`docs/`)
 - [Video-Reasoning-Onepage.md](docs/Video-Reasoning-Onepage.md) — Literature landscape, core open problems, task taxonomy & related work.

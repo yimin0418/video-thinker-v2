@@ -25,3 +25,4 @@ artifacts/demo_graph.json
 logs/
 .viewed_log.json
 *.log
+artifacts/synthesis/

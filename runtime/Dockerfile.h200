@@ -8,6 +8,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /opt/vt2
 COPY runtime/ /opt/vt2/runtime/
 COPY source/ /opt/vt2/source/
+COPY workflows/ /opt/vt2/workflows/
+COPY configs/ /opt/vt2/configs/
+COPY prompts/ /opt/vt2/prompts/
 RUN chmod +x /opt/vt2/runtime/h200_entrypoint.sh /opt/vt2/runtime/tools/zoom_clip.py
 
 ENTRYPOINT ["bash", "/opt/vt2/runtime/h200_entrypoint.sh"]

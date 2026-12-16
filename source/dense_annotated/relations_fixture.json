@@ -1,0 +1,33 @@
+{
+  "synthetic": true,
+  "description": "Invented practice session for deterministic unit tests. No corresponding video or visually verified questions.",
+  "seed_id": "vt2_relations_fixture",
+  "video_id": "relations_fixture",
+  "duration_sec": 60.0,
+  "video_uri": "synthetic://relations_fixture",
+  "segments": [
+    {"id": "s1", "start": 0, "end": 4, "caption": "A red backpack with a white star rests on the bench."},
+    {"id": "s2", "start": 5, "end": 8, "caption": "The status light of the scoreboard is amber."},
+    {"id": "s3", "start": 9, "end": 13, "caption": "The coach in yellow touches her forehead."},
+    {"id": "s4", "start": 14, "end": 20, "caption": "The player in blue shoots from the free throw line. The ball passes through the hoop."},
+    {"id": "s5", "start": 21, "end": 24, "caption": "The coach in yellow stretches both arms out to her sides."},
+    {"id": "s6", "start": 25, "end": 31, "caption": "The player in blue takes a free throw and the ball falls through the net."},
+    {"id": "s7", "start": 32, "end": 38, "caption": "The coach in yellow points at the ceiling."},
+    {"id": "s8", "start": 39, "end": 45, "caption": "The player in blue takes a free throw. The ball bounces off the rim and onto the court."},
+    {"id": "s9", "start": 46, "end": 51, "caption": "The status light of the scoreboard is green."},
+    {"id": "s10", "start": 52, "end": 59, "caption": "The red backpack with a white star rests under the table."}
+  ],
+  "entailment_edges": [],
+  "observations": [
+    {"segment_id": "s1", "subject": "red backpack with a white star", "attribute": "location", "value": "on the bench"},
+    {"segment_id": "s2", "subject": "scoreboard", "attribute": "state", "aspect": "status light", "value": "amber"},
+    {"segment_id": "s3", "subject": "coach in yellow", "attribute": "action", "value": "She touches her forehead"},
+    {"segment_id": "s4", "subject": "player in blue", "attribute": "attempt", "aspect": "free throw", "value": "scored", "complete": true},
+    {"segment_id": "s5", "subject": "coach in yellow", "attribute": "action", "value": "She stretches both arms out to her sides"},
+    {"segment_id": "s6", "subject": "player in blue", "attribute": "attempt", "aspect": "free throw", "value": "scored", "complete": true},
+    {"segment_id": "s7", "subject": "coach in yellow", "attribute": "action", "value": "She points at the ceiling"},
+    {"segment_id": "s8", "subject": "player in blue", "attribute": "attempt", "aspect": "free throw", "value": "missed", "complete": true},
+    {"segment_id": "s9", "subject": "scoreboard", "attribute": "state", "aspect": "status light", "value": "green"},
+    {"segment_id": "s10", "subject": "red backpack with a white star", "attribute": "location", "value": "under the table"}
+  ]
+}

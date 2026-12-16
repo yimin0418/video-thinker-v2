@@ -1,0 +1,17 @@
+{
+  "seed": 42,
+  "retries": 2,
+  "sampling": {"segments": 8, "frames_per_segment": 3},
+  "families": ["temporal_order", "state_change", "object_tracking", "conditional_count", "attempt_comparison"],
+  "max_per_family": 2,
+  "audit_temperature": 0.4,
+  "audit": {
+    "trials": 4,
+    "min_full_acc": 0.75,
+    "min_evidence_acc": 0.75,
+    "max_text_acc": 0.25,
+    "max_single_acc": 0.5,
+    "min_slot_drop": 0.25,
+    "min_shuffle_drop": 0.25
+  }
+}

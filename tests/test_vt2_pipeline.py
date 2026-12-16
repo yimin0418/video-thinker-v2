@@ -231,7 +231,9 @@ class TestVideoThinkerV2Pipeline(unittest.TestCase):
 
     def test_end_to_end_harbor_export_and_ci_verification(self) -> None:
         task_spec = json.loads((REPO_ROOT / "artifacts/vt2_demo_cooking_001_q01.json").read_text())
-        dataset_root = REPO_ROOT / "harbor_dataset_vt2"
+        dataset = tempfile.TemporaryDirectory()
+        self.addCleanup(dataset.cleanup)
+        dataset_root = Path(dataset.name)
         zoom_src = REPO_ROOT / "runtime/tools/zoom_clip.py"
         task_dir = export_harbor_task(task_spec, dataset_root, zoom_src)
 

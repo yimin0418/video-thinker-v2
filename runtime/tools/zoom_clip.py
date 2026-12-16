@@ -3,7 +3,7 @@
 
 Enforces the Video-Thinker v2 Observability Contract:
 - Extracts high-FPS frames (and optional spatial crop) for [start, end] via ffmpeg.
-- Appends every viewed interval to an immutable audit log (.viewed_log.json).
+- Appends each extracted interval to the audit log (.viewed_log.json).
 - Emits structured JSON containing {"new_frames": [...]} for Multimodal Harbor Adapters
   and Claude Code's native image reader.
 """
@@ -55,10 +55,11 @@ def inspect_clip(
     expected_count = max(1, int(round(duration * fps)))
     frame_paths: List[str] = []
 
-    has_ffmpeg = shutil.which("ffmpeg") is not None
-    video_exists = Path(video_path).exists()
-
-    if not dry_run and has_ffmpeg and video_exists:
+    if not dry_run:
+        if not Path(video_path).is_file():
+            raise FileNotFoundError(f"Video not mounted: {video_path}")
+        if not shutil.which("ffmpeg"):
+            raise FileNotFoundError("ffmpeg required for live extraction")
         vf_parts = [f"fps={fps}"]
         if crop:
             # crop format: w:h:x:y
@@ -85,9 +86,11 @@ def inspect_clip(
         ]
         subprocess.run(cmd, check=True)
         frame_paths = sorted(str(p) for p in target_dir.glob("frame_*.jpg"))
+        if not frame_paths:
+            raise ValueError("No frames extracted for this interval")
         mode = "ffmpeg_live"
     else:
-        # Dry-run / local CI simulation when video volume or ffmpeg is unavailable
+        # An explicit dry run is reserved for testing the task package.
         for idx in range(expected_count):
             t_stamp = round(start + idx / fps, 3)
             stub = target_dir / f"frame_{idx + 1:04d}_{t_stamp:.2f}s.mock.json"

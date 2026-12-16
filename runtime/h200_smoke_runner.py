@@ -39,7 +39,9 @@ from runtime.tools.graph_builder import (
     sample_non_redundant_subsets,
 )
 from runtime.tools.harbor_exporter import export_harbor_task
-from runtime.tools.vlm_client import extract_json_object
+from runtime.tools.options import balanced_option_permutations
+from runtime.tools.media import extract_frames_at_timestamps, probe_duration
+from runtime.tools.vlm_client import LocalVllmRunner, extract_json_object
 
 
 def atomic_write_json(path: Path, payload: Any) -> None:
@@ -47,118 +49,6 @@ def atomic_write_json(path: Path, payload: Any) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
-
-
-def probe_duration(video_path: Path) -> float:
-    cmd = [
-        "ffprobe",
-        "-v",
-        "error",
-        "-show_entries",
-        "format=duration",
-        "-of",
-        "default=noprint_wrappers=1:nokey=1",
-        str(video_path),
-    ]
-    out = subprocess.check_output(cmd, text=True).strip()
-    return max(1.0, float(out))
-
-
-def extract_frames_at_timestamps(
-    video_path: Path,
-    timestamps: Sequence[float],
-    out_dir: Path,
-    width: int = 512,
-    duration_sec: Optional[float] = None,
-) -> List[Tuple[float, Path]]:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    extracted: List[Tuple[float, Path]] = []
-    max_ts = max(0.0, duration_sec - 0.25) if duration_sec is not None else None
-    for idx, ts in enumerate(timestamps):
-        safe_ts = max(0.0, float(ts))
-        if max_ts is not None:
-            safe_ts = min(safe_ts, max_ts)
-        out_jpg = out_dir / f"frame_{idx:03d}_{safe_ts:.2f}s.jpg"
-        cmd = [
-            "ffmpeg",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-ss",
-            f"{safe_ts:.3f}",
-            "-i",
-            str(video_path),
-            "-frames:v",
-            "1",
-            "-vf",
-            f"scale={width}:-2",
-            "-q:v",
-            "4",
-            str(out_jpg),
-        ]
-        subprocess.run(cmd, check=False)
-        if out_jpg.exists() and out_jpg.stat().st_size > 0:
-            extracted.append((round(safe_ts, 2), out_jpg))
-    return extracted
-
-
-class LocalVllmRunner:
-    """In-process vLLM engine matching vla-mt H200 conventions (file:// image paths)."""
-
-    def __init__(
-        self,
-        model_path: str,
-        tp: int = 2,
-        max_model_len: int = 32768,
-        max_images_per_prompt: int = 64,
-    ) -> None:
-        from vllm import LLM
-
-        self.max_images_per_prompt = max_images_per_prompt
-        print(
-            f"[vllm] Loading model from {model_path} with TP={tp}, "
-            f"max_model_len={max_model_len}, max_images={max_images_per_prompt}",
-            flush=True,
-        )
-        self.llm = LLM(
-            model=model_path,
-            tensor_parallel_size=tp,
-            trust_remote_code=True,
-            limit_mm_per_prompt={"image": max_images_per_prompt},
-            max_model_len=max_model_len,
-            gpu_memory_utilization=0.85,
-            allowed_local_media_path="/",
-        )
-        print("[vllm] Model loaded successfully.", flush=True)
-
-    def chat_batch(
-        self,
-        conversations: List[List[Dict[str, Any]]],
-        temperature: float = 0.2,
-        max_tokens: int = 1024,
-    ) -> List[str]:
-        from vllm import SamplingParams
-
-        params = SamplingParams(temperature=temperature, max_tokens=max_tokens)
-        outputs = self.llm.chat(conversations, params, use_tqdm=False)
-        return [o.outputs[0].text for o in outputs]
-
-    def chat_one(
-        self,
-        system_prompt: str,
-        user_prompt: str,
-        frames: Sequence[Tuple[float, Path]] = (),
-        temperature: float = 0.2,
-        max_tokens: int = 1024,
-    ) -> str:
-        content: List[Dict[str, Any]] = []
-        for ts, fpath in frames:
-            content.append({"type": "text", "text": f"[Frame at {ts:.1f}s]"})
-            content.append({"type": "image_url", "image_url": {"url": f"file://{fpath}"}})
-        content.append({"type": "text", "text": user_prompt})
-        convs = [[{"role": "system", "content": system_prompt}, {"role": "user", "content": content}]]
-        return self.chat_batch(convs, temperature=temperature, max_tokens=max_tokens)[0]
 
 
 def parse_mcq_letter(text: str) -> str:
@@ -172,31 +62,6 @@ def parse_mcq_letter(text: str) -> str:
             return m2.group(1)
     m3 = re.search(r"\b([A-D])\b", text.strip().upper())
     return m3.group(1) if m3 else "?"
-
-
-def balanced_option_permutations(
-    options: Dict[str, str],
-    gt_letter: str,
-    num_trials: int = 8,
-    seed: int = 42,
-) -> List[Tuple[Dict[str, str], str]]:
-    """Build position-balanced option permutations so GT lands on A/B/C/D equally often."""
-    rng = random.Random(seed)
-    letters = ["A", "B", "C", "D"]
-    gt_text = options[gt_letter]
-    base_texts = [options[l] for l in letters]
-    rng.shuffle(base_texts)
-
-    trials: List[Tuple[Dict[str, str], str]] = []
-    for t in range(num_trials):
-        if t > 0 and t % 4 == 0:
-            rng.shuffle(base_texts)
-        shift = t % 4
-        rotated = base_texts[shift:] + base_texts[:shift]
-        perm_map = {letters[i]: rotated[i] for i in range(4)}
-        expected = [k for k, v in perm_map.items() if v == gt_text][0]
-        trials.append((perm_map, expected))
-    return trials
 
 
 def evaluate_mcq_permuted(
@@ -261,7 +126,7 @@ def run_student_harbor_rollout(
             "by returning ONLY JSON: {\"action\": \"zoom\", \"start\": <sec>, \"end\": <sec>, \"fps\": 2.0}. "
             "When ready to answer, return ONLY JSON: "
             "{\"action\": \"answer\", \"evidence\": [{\"start\": <sec>, \"end\": <sec>, \"caption\": \"...\"}], "
-            "\"reasoning\": \"...\", \"answer\": \"A\"}. "
+            "\"reasoning\": \"...\", \"answer\": \"<one option letter>\"}. "
             "Cite ONLY the minimal necessary evidence spans you visually observed."
         )
 
@@ -641,7 +506,6 @@ def process_single_video(
                 "shuffled_frame_acc": shuf_acc,
                 "is_temporal_order_task": False,
                 "leave_one_slot_out_acc": slot_accs,
-                "student_pass_rate": full_acc,
             }
             cand_verdict = evaluate_causal_audit(cand_audit_record)
 
@@ -900,7 +764,7 @@ def _write_aggregates(ckpt_dir: Path, results: List[Dict[str, Any]], errors: Lis
         },
         "routes": {
             route: sum(1 for r in results if r["causal_audit_verdict"]["route"] == route)
-            for route in ("reject", "drop_too_easy", "route_rl", "route_sft_bootstrap")
+            for route in ("reject", "unrouted", "drop_too_easy", "route_rl", "route_sft_bootstrap")
         },
     }
     atomic_write_json(ckpt_dir / "summary.json", summary)

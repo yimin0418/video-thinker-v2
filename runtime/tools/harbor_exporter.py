@@ -24,15 +24,26 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import stat
 from pathlib import Path
 from typing import Dict, List
 
 
+ANSWER_INSTRUCTIONS = {
+    "mcq": "Return a JSON string containing exactly one option letter.",
+    "ordering": (
+        "List every event label exactly once in chronological order, earliest first. "
+        "Use a comma-separated string or a JSON array of single-letter strings."
+    ),
+    "counting": "Return a single non-negative JSON integer without units, decimals or explanations.",
+}
+
+
 DATASET_TOML_TEMPLATE = """name = "video-thinker-v2"
 version = "0.1.0"
-description = "Video-Thinker v2: Causally Certified, Visibility-Audited Video Reasoning Tasks in Harbor Format"
+description = "Video-Thinker v2 video reasoning tasks. See task metadata for review status."
 
 [environment]
 base_image = "vt2-runtime:latest"
@@ -69,7 +80,7 @@ import os
 import re
 import urllib.request
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 
 Span = Tuple[float, float]
@@ -199,15 +210,27 @@ def parse_time_str(val: str) -> float:
     return float(val)
 
 
-def normalize_answer(ans: str, task_type: str) -> str:
-    s = str(ans).strip()
-    if task_type == "mcq":
-        m = re.search(r"\\b([A-F])\\b", s.upper())
-        return m.group(1) if m else s.upper()
+def normalize_answer(ans: object, task_type: str) -> Optional[str]:
+    """Match the complete JSON value. Never extract the first plausible answer."""
     if task_type == "counting":
-        m = re.search(r"-?\\d+", s)
-        return m.group(0) if m else s
-    return re.sub(r"\\s+", " ", s).lower()
+        if type(ans) is int:
+            return str(ans) if ans >= 0 else None
+        if isinstance(ans, str) and re.fullmatch(r"[0-9]+", ans.strip()):
+            return ans.strip().lstrip("0") or "0"
+        return None
+    if task_type == "mcq":
+        if isinstance(ans, str) and re.fullmatch(r"[A-Za-z]", ans.strip()):
+            return ans.strip().upper()
+        return None
+    if task_type == "ordering":
+        labels = ans.split(",") if isinstance(ans, str) else ans
+        if not isinstance(labels, list) or len(labels) < 2:
+            return None
+        if not all(isinstance(v, str) and re.fullmatch(r"[A-Za-z]", v.strip()) for v in labels):
+            return None
+        ids = [v.strip().upper() for v in labels]
+        return ",".join(ids) if len(set(ids)) == len(ids) else None
+    return None
 
 
 def query_semantic_faithfulness(output_data: Dict, gt: Dict) -> float:
@@ -263,7 +286,16 @@ def main() -> None:
         try:
             data = json.loads(out_file.read_text(encoding="utf-8"))
             evidence_items = data.get("evidence", [])
-            pred_answer = data.get("answer")
+            task_type = gt.get("task_type", "mcq")
+            pred_answer = normalize_answer(data.get("answer"), task_type)
+            expected = normalize_answer(gt["answer"], task_type)
+            if expected is None:
+                raise ValueError("Invalid ground truth for " + task_type)
+            if task_type == "ordering" and pred_answer is not None:
+                if set(pred_answer.split(",")) != set(expected.split(",")):
+                    pred_answer = None
+            if task_type == "mcq" and gt.get("option_labels") and pred_answer not in gt["option_labels"]:
+                pred_answer = None
             if isinstance(evidence_items, list) and pred_answer is not None and len(evidence_items) > 0:
                 pred_spans: List[Span] = []
                 valid_items = True
@@ -283,8 +315,7 @@ def main() -> None:
 
                 if valid_items:
                     metrics["format_ok"] = 1.0
-                    task_type = gt.get("task_type", "mcq")
-                    acc = 1.0 if normalize_answer(pred_answer, task_type) == normalize_answer(gt["answer"], task_type) else 0.0
+                    acc = float(pred_answer == expected)
                     metrics["answer_acc"] = acc
 
                     cert_spans = [
@@ -348,6 +379,11 @@ def _make_executable(path: Path) -> None:
 
 def export_harbor_task(task_spec: Dict, dataset_root: Path, zoom_clip_src: Path) -> Path:
     """Export one certified Video-Thinker v2 task dict into Harbor Task directory format."""
+    task_type = task_spec.get("task_type", "mcq")
+    if task_type not in ANSWER_INSTRUCTIONS:
+        raise ValueError(f"Unsupported task type: {task_type}")
+    options = task_spec.get("options") or {}
+    video_arg = shlex.quote(task_spec["video_uri"])
     dataset_root.mkdir(parents=True, exist_ok=True)
     dataset_toml = dataset_root / "dataset.toml"
     if not dataset_toml.exists():
@@ -371,7 +407,7 @@ def export_harbor_task(task_spec: Dict, dataset_root: Path, zoom_clip_src: Path)
     if num_overview > 1:
         overview_ts = [round(i * duration / (num_overview - 1), 2) for i in range(num_overview)]
     else:
-        overview_ts = [round(duration / 2.0, 2)]
+        overview_ts = [round(duration / 2.0, 2)] if num_overview else []
 
     # 1. task.toml
     tags = task_spec.get("capability_tags", ["temporal_reasoning"])
@@ -381,10 +417,11 @@ def export_harbor_task(task_spec: Dict, dataset_root: Path, zoom_clip_src: Path)
 
 [metadata]
 task_id = "{task_id}"
-video_id = "{task_spec['video_id']}"
-task_type = "{task_spec.get('task_type', 'mcq')}"
+video_id = {json.dumps(task_spec["video_id"], ensure_ascii=False)}
+task_type = "{task_type}"
 num_required_slots = {k_hops}
-difficulty_route = "{task_spec.get('route', 'route_rl')}"
+difficulty_route = "{task_spec.get('route', 'unrouted')}"
+review_status = "{task_spec.get('status', 'unspecified')}"
 tags = [{tags_toml}]
 
 [verifier]
@@ -403,9 +440,11 @@ storage_mb = 4096
 
     # 2. instruction.md (strictly NO graph/ground-truth leakage!)
     options_block = ""
-    if task_spec.get("options"):
-        opts = "\n".join(f"- **{k}**. {v}" for k, v in task_spec["options"].items())
-        options_block = f"\n### Candidate Options\n{opts}\n"
+    if options and task_type != "counting":
+        title = "Events to Order" if task_type == "ordering" else "Candidate Options"
+        # Display in label order even if the generator inserted events chronologically.
+        opts = "\n".join(f"- **{k}**. {options[k]}" for k in sorted(options))
+        options_block = f"\n### {title}\n{opts}\n"
 
     instruction_md = f"""# Video Reasoning Task: `{task_id}`
 
@@ -423,23 +462,17 @@ storage_mb = 4096
 3. Whenever a needed detail falls in the gap between overview frames or appears blurry, invoke the audited clip inspector to inspect high-FPS frames:
    ```bash
    python3 /workspace/tools/zoom_clip.py \\
-     --video "{task_spec['video_uri']}" \\
+     --video {video_arg} \\
      --start <start_sec> --end <end_sec> --fps 2.0
    ```
    Every call logs your inspected interval to `/workspace/.viewed_log.json` and returns extracted frame paths.
 
 ## Required Output (`/workspace/output.json`)
-Write your final answer and grounded evidence spans to `/workspace/output.json`:
-```json
-{{
-  "evidence": [
-    {{"start": 2.0, "end": 12.0, "caption": "Concise factual visual clue observed in this interval."}}
-  ],
-  "reasoning": "Step-by-step deduction integrating all cited visual evidence.",
-  "answer": "A"
-}}
-```
-- Cite **only** the minimal set of necessary evidence spans (extraneous or unviewed spans are penalized by Span-F1 and the Observability Contract).
+Write one JSON object to `/workspace/output.json` with these fields.
+
+- `evidence` must be a non-empty array of objects with numeric `start` and `end` in seconds and a factual `caption` string. Cite only the necessary observed spans.
+- `reasoning` must be a short string explaining how the cited evidence supports your answer.
+- `answer` must match the {task_type} format. {ANSWER_INSTRUCTIONS[task_type]}
 """
     (task_dir / "instruction.md").write_text(instruction_md, encoding="utf-8")
 
@@ -471,8 +504,8 @@ WORKDIR /workspace
     for ev in oracle["evidence"]:
         zoom_cmds.append(
             f'python3 "$WS_DIR/tools/zoom_clip.py" '
-            f'--video "{task_spec["video_uri"]}" '
-            f'--start {ev["start"]} --end {ev["end"]} --fps 2.0 '
+            f'--video {video_arg} '
+            f'--start {float(ev["start"])} --end {float(ev["end"])} --fps 2.0 '
             f'--out-dir "$WS_DIR/clips" --audit-log "$WS_DIR/.viewed_log.json" $DRY_RUN_FLAG >/dev/null'
         )
     zoom_block = "\n".join(zoom_cmds)
@@ -481,7 +514,8 @@ WORKDIR /workspace
 set -euo pipefail
 
 WS_DIR="${{VT2_WORKSPACE:-/workspace}}"
-DRY_RUN_FLAG="${{VT2_DRY_RUN:+--dry-run}}"
+DRY_RUN_FLAG=""
+if [[ "${{VT2_DRY_RUN:-0}}" == "1" ]]; then DRY_RUN_FLAG="--dry-run"; fi
 
 {zoom_block}
 
@@ -498,12 +532,14 @@ echo "[solve.sh] Oracle solution written to $WS_DIR/output.json"
     gt_payload = {
         "task_id": task_id,
         "video_id": task_spec["video_id"],
-        "task_type": task_spec.get("task_type", "mcq"),
+        "task_type": task_type,
         "answer": task_spec["answer"],
         "certified_evidence_spans": task_spec["certified_evidence_spans"],
         "evidence_captions": task_spec.get("evidence_captions", {}),
         "causal_audit": task_spec.get("causal_audit", {}),
     }
+    if task_type == "mcq":
+        gt_payload["option_labels"] = sorted(k.upper() for k in options)
     (tests_dir / "ground_truth.json").write_text(
         json.dumps(gt_payload, indent=2, ensure_ascii=False), encoding="utf-8"
     )

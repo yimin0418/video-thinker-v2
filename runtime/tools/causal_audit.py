@@ -57,7 +57,11 @@ def evaluate_causal_audit(
     slot_accs: Dict[str, float] = {
         k: float(v) for k, v in audit_record.get("leave_one_slot_out_acc", {}).items()
     }
-    student_pass_rate = float(audit_record.get("student_pass_rate", full_acc))
+    # The screening model's accuracy is not a measurement of student difficulty.
+    observed = audit_record.get("student_pass_rate")
+    student_pass_rate = None if observed is None else float(observed)
+    if student_pass_rate is not None and not 0 <= student_pass_rate <= 1:
+        raise ValueError("student_pass_rate must lie in [0, 1]")
 
     failures: List[str] = []
     if text_blind > chance + 1e-6:
@@ -82,6 +86,8 @@ def evaluate_causal_audit(
 
     if not certified:
         route = "reject"
+    elif student_pass_rate is None:
+        route = "unrouted"
     elif student_pass_rate > rl_pass_max:
         route = "drop_too_easy"
     elif student_pass_rate >= rl_pass_min:
@@ -95,7 +101,7 @@ def evaluate_causal_audit(
         "route": route,
         "failures": failures,
         "slot_drops": slot_drops,
-        "student_pass_rate": round(student_pass_rate, 4),
+        "student_pass_rate": round(student_pass_rate, 4) if student_pass_rate is not None else None,
     }
 
 
