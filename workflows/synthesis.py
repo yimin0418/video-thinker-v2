@@ -1,4 +1,4 @@
-"""Single entry point for deterministic relation-based question synthesis."""
+"""Generate video questions through a registered controller and common verification pipeline."""
 from __future__ import annotations
 
 import argparse
@@ -28,21 +28,33 @@ from runtime.tools.triples import triple_candidates
 from workflows.audit import audit_candidate
 from workflows.checked_audit import checked_audit
 from workflows.confirmation import confirm
+from workflows.control import ControlContext, DEFAULT_AGENT_STEPS, MAX_AGENT_STEPS, validate_steps
 from workflows.export import make_task, package_task
+from workflows.modes import get_mode, list_modes
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = ROOT / "configs/synthesis.json"
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    modes = list_modes()
+    catalog = [dict(name=m.name, control=m.control, uses_agent=m.uses_agent,
+                    version=m.version, description=m.description) for m in modes]
+    parser.add_argument("--list-modes", action="version", version=json.dumps(catalog, indent=2, ensure_ascii=False),
+                        help="List registered controllers as JSON and exit")
+    parser.add_argument("--mode", choices=[m.name for m in modes],
+                        help="Synthesis controller (default: workflow). Overrides config mode.")
+    parser.add_argument("--agent-steps", type=int,
+                        help=f"Max controller decisions per input, 1..{MAX_AGENT_STEPS} (default: {DEFAULT_AGENT_STEPS})")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--annotation", type=Path, help="JSON with segments and optional observations")
     source.add_argument("--video", type=Path)
     source.add_argument("--media-dir", type=Path, help="Sorted MP4 files")
     source.add_argument("--manifest", type=Path, help="JSONL with annotation_path or video_uri")
     parser.add_argument("--limit", type=int, help="Maximum number of inputs, not questions")
-    parser.add_argument("--out-dir", type=Path, default=ROOT / "artifacts/synthesis")
+    parser.add_argument("--out-dir", type=Path,
+                        help="Output directory (default: artifacts/synthesis, with a subdir for other modes)")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--backend", choices=("offline", "vllm", "http"), default="offline")
     parser.add_argument("--model", default="Qwen3-VL-8B-Instruct", help="Model name or local model directory")
@@ -84,10 +96,23 @@ def configuration(args):
         raise ValueError("Use VT2_API_KEY for credentials. The endpoint is stored with the run.")
     cfg = read_json(args.config)
     valid = read_json(DEFAULT_CONFIG)
-    if set(cfg) != set(valid) or any(set(cfg[k]) != set(valid[k]) for k in ("sampling", "audit")):
+    optional = {"mode", "agent_steps"}
+    if (not isinstance(cfg, dict) or set(cfg) - optional != set(valid) - optional
+            or any(not isinstance(cfg[k], dict) or set(cfg[k]) != set(valid[k]) for k in ("sampling", "audit"))):
         raise ValueError("Config must have the fields shown in configs/synthesis.json")
+    controller = get_mode(args.mode or cfg.get("mode", "workflow"))
+    cfg.update(mode=controller.name, mode_version=controller.version, control=controller.control)
+    if controller.uses_agent:
+        if args.backend == "offline":
+            raise ValueError(f"--mode {controller.name} requires --backend http or vllm, including for replay")
+        steps = args.agent_steps if args.agent_steps is not None else cfg.get("agent_steps", DEFAULT_AGENT_STEPS)
+        cfg["agent_steps"] = validate_steps(steps)
+    elif args.agent_steps is not None or (args.mode is None and "agent_steps" in cfg):
+        raise ValueError("agent_steps requires an agent-enabled mode")
+    else:
+        cfg.pop("agent_steps", None)
     families = cfg["families"]
-    if not isinstance(families, list) or not families or not set(families).issubset(FAMILIES):
+    if not isinstance(families, list) or not families or any(f not in FAMILIES for f in families):
         raise ValueError(f"Choose families from {FAMILIES}")
     for value in [args.tp, cfg["max_per_family"], cfg["audit"]["trials"], *cfg["sampling"].values()]:
         if type(value) is not int or value < 1:
@@ -102,6 +127,8 @@ def configuration(args):
     cfg.update(backend=args.backend, model=args.model, revision=args.revision, tp=args.tp,
                base_url=args.base_url, screen=not args.no_audit and args.backend != "offline")
     if args.grounded:
+        if set(families) == {"conditional_count"}:
+            raise ValueError("--grounded needs at least one family other than conditional_count")
         cfg["grounded"] = True
     if args.visual_events:
         if "temporal_order" not in families or cfg["sampling"]["segments"] < 3:
@@ -217,7 +244,9 @@ def prepare(source, media, work, calls, cfg, reviewed=None):
     return ann
 
 
-def process(ann, work, source_id, calls, cfg):
+def process(ann, work, source_id, calls, cfg, *, report=None):
+    """Build a common graph, then hand proposal scheduling to the registered controller."""
+    mode = get_mode(cfg.get("mode", "workflow"))
     events = cfg.get("visual_events", False)
     nodes = ann["event_segments"] if events else ann["segments"]
     graph = build_video_reasoning_graph(ann["video_id"], nodes, ann["entailment_edges"],
@@ -226,28 +255,41 @@ def process(ann, work, source_id, calls, cfg):
         save_json(work / "graph.json", graph)
     frames = sorted((f["timestamp_sec"], Path(f["path"])) for s in ann["segments"]
                     for f in s.get("frames", []))
-    selected = Counter()
     rows = []
-    if cfg.get("grounded") or events:
-        generate = author_candidates
+    families = tuple(dict.fromkeys(cfg["families"]))
+    if events:
+        families = ("temporal_order",) if "temporal_order" in families else ()
+    elif cfg.get("grounded"):
+        # Sparse observations cannot certify exhaustive counts.
+        families = tuple(f for f in families if f != "conditional_count")
+
+    authored = set()
+
+    def generate(requested):
+        if not cfg.get("grounded") and not events:
+            return build_candidates(graph, ann["observations"], cfg["seed"], families=requested)
+        settings = dict(cfg, families=list(requested))
         if events:
-            generate = triple_candidates if cfg["event_size"] == 3 else change_candidates
-        proposals, log = generate(ann, graph, calls, cfg)
+            author = triple_candidates if cfg["event_size"] == 3 else change_candidates
+            proposals, log = author(ann, graph, calls, settings)
+        else:
+            proposals, log = author_candidates(ann, graph, calls, settings, seen_questions=authored)
+        # Agent-led generation is lazy. Keep distinct checkpoints for each requested family.
         log_path = work / "authoring.json"
+        if requested != families:
+            log_path = work / "authoring" / (requested[0] + ".json")
         if calls.replay:
             if read_json(log_path) != log:
                 raise ValueError("Replay produced different drafts or visual judgments")
         else:
             save_json(log_path, log)
-    else:
-        proposals = build_candidates(graph, ann["observations"], cfg["seed"])
-    for proposal in proposals:
-        family = proposal["family"]
-        if family not in cfg["families"] or selected[family] >= cfg["max_per_family"]:
-            continue
-        selected[family] += 1
+        return proposals
+
+    def evaluate(proposal):
         task = make_task(proposal, graph, source_id, ann.get("video_uri") or "unavailable")
         task["synthetic"] = bool(ann.get("synthetic"))
+        if "mode" in cfg:
+            task["mode"] = mode.name
         screening = cfg["screen"] and bool(frames) and not task["synthetic"]
         if events:
             task["fact_source"] = ann["fact_source"]
@@ -272,6 +314,28 @@ def process(ann, work, source_id, calls, cfg):
             reason = "synthetic" if task["synthetic"] else "disabled" if not cfg["screen"] else "no_video"
             task["causal_audit"] = {"passed": None, "reason": reason}
         task["status"] = status
+        rows.append(task)
+        return task
+
+    ctx = ControlContext(mode=mode, cfg=dict(cfg, families=families), graph=graph, frames=frames,
+                         calls=calls, generate=generate, evaluate=evaluate)
+    trace = work / "control.json"
+    try:
+        mode.run(ctx)
+    except Exception:
+        partial = ctx.finalize(trace, failed=True)
+        if report is not None:
+            report.update(partial)
+        raise
+    # Historical recordings called process() directly, before control traces existed.
+    if "mode" in cfg or not calls.replay or trace.exists():
+        counters = ctx.finalize(trace)
+        if report is not None:
+            report.update(counters)
+
+    # An invalid late decision must not publish packages from an unfinished input.
+    for task in rows:
+        status = task["status"]
         if status != "rejected":
             if not calls.replay:
                 package_task(task, work / status, frames)
@@ -280,7 +344,6 @@ def process(ann, work, source_id, calls, cfg):
                 raise FileNotFoundError(f"Missing task package: {target}")
             task["package"] = str(target.relative_to(work.parent.parent))
             task["oracle_dry_run"] = "passed"
-        rows.append(task)
         stored = work / "tasks" / (task["task_id"] + ".json")
         if calls.replay:
             if read_json(stored) != task:
@@ -296,7 +359,10 @@ def run(args, backend=None):
     cue_bank = read_json(args.reviewed_cues) if args.reviewed_cues else None
     if args.reviewed_cues and (not isinstance(cue_bank, dict) or digest(cue_bank) != cfg["reviewed_cues_digest"]):
         raise ValueError("Expected a stable video-to-cues mapping")
-    out = args.out_dir.resolve()
+    default = ROOT / "artifacts/synthesis"
+    if cfg["mode"] != "workflow":
+        default = default / cfg["mode"]
+    out = (args.out_dir or default).resolve()
     engine = backend or Backend(cfg)
     versions = {str(p.relative_to(ROOT)): file_hash(p) for pattern in
                 ("prompts/*.txt", "runtime/**/*.py", "workflows/*.py")
@@ -326,7 +392,7 @@ def run(args, backend=None):
             if cue_bank is not None and path.stem not in cue_bank:
                 raise ValueError(f"No reviewed cues for {path.stem}")
             ann = prepare(source, media, work, calls, cfg, cue_bank[path.stem] if cue_bank is not None else None)
-            rows = process(ann, work, source_id, calls, cfg)
+            rows = process(ann, work, source_id, calls, cfg, report=entry)
             index = work / "task_ids.json"
             ids = [t["task_id"] for t in rows]
             if args.replay:
@@ -335,7 +401,13 @@ def run(args, backend=None):
             else:
                 save_json(index, ids)
             results.extend(rows)
-            entry.update(status="processed" if rows else "no_relations", candidates=len(rows))
+            if rows:
+                entry["status"] = "processed"
+            elif entry["generated"]:
+                entry["status"] = "no_selection"
+            else:
+                entry["status"] = "no_relations" if entry["attempted_families"] else "not_attempted"
+            entry["candidates"] = len(rows)
             seen.add(source_id)
         except Exception as exc:
             entry.update(status="error", error=f"{type(exc).__name__}: {exc}")
@@ -345,6 +417,10 @@ def run(args, backend=None):
                 requests += calls.requests
                 hits += calls.hits
     summary = {
+        "mode": cfg["mode"], "control": cfg["control"], "mode_version": cfg["mode_version"],
+        "generated": sum(x.get("generated", 0) for x in entries),
+        "submitted": sum(x.get("submitted", 0) for x in entries),
+        "agent_steps": sum(x.get("agent_steps", 0) for x in entries),
         "inputs": entries, "errors": sum(x["status"] == "error" for x in entries),
         "model_requests": requests, "recorded_responses_used": hits,
         "candidates": len(results), "by_family": dict(Counter(t["family"] for t in results)),
@@ -366,7 +442,11 @@ def run(args, backend=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    info = run(args)
+    try:
+        info = run(args)
+    except (ValueError, OSError) as exc:
+        print(f"Synthesis error: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(info, ensure_ascii=False, indent=2))
     return int(info["errors"] > 0)
 

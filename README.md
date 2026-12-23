@@ -1,12 +1,13 @@
 # Video-Thinker v2
 
-Video-Thinker derives video reasoning questions from event annotations or sampled video frames. The Python workflow controls extraction, graph construction, question generation, visual screening and Harbor export. Claude Code and Codex are optional development interfaces.
+Video-Thinker derives video reasoning questions from event annotations or sampled video frames. Three registered controllers share the same evidence, answer, screening and Harbor export code. Claude Code and Codex are optional development interfaces.
 
 ## Start here
 
 Run these commands from the repository root with Python 3.9 or later.
 
 ```bash
+python3 -m workflows.synthesis --list-modes
 python3 -m workflows.synthesis --annotation source/dense_annotated/relations_fixture.json
 python3 -m workflows.synthesis --annotation source/dense_annotated/relations_fixture.json --replay
 python3 -m unittest discover -s tests -v
@@ -16,13 +17,23 @@ The synthetic annotation exercises five question families without video or model
 
 [Workflow and CLI guide (中文)](workflows/synth_pipeline.md) · [Observation format](prompts/README.md) · [Configuration](configs/synthesis.json)
 
+## Synthesis modes
+
+| CLI | Who controls generation and submission |
+| --- | --- |
+| `--mode workflow` (default) | Python generates and submits every eligible candidate. Individual steps can still call a model. |
+| `--mode hybrid` | Python generates the pool. A model can inspect events and select one batch before screening starts. |
+| `--mode agent` | A model chooses which families to generate, inspects events, submits individual candidates and can adapt to screening feedback or finish. |
+
+Both agent modes use the configured HTTP or vLLM backend. `--agent-steps` limits decisions per input, with a default of 12. Generation, screening and retries can require additional model calls. Each input records its decisions in `control.json`. See the [registry](workflows/modes.py) and [registration example](workflows/synth_pipeline.md#注册新策略).
+
 | Component | Responsibility |
 | --- | --- |
 | `source/` | Video references and annotations |
 | `runtime/tools/` | Frame sampling, event graph, relation rules, model clients and Harbor utilities |
 | `runtime/model_calls.py` | Bounded retries, validated transcripts and replay |
-| `prompts/` | Caption, observation, visual comparison, question writing and blind audit templates |
-| `workflows/` | Executable orchestration, evaluation and packaging |
+| `prompts/` | Caption, observation, visual comparison, question writing, controller and blind audit templates |
+| `workflows/` | Controller registry, shared tools, orchestration, evaluation and packaging |
 | `.claude/skills/` | Optional research and development notes |
 
 ## Video and H200 integration
@@ -31,7 +42,7 @@ For raw video, add `--grounded` to enable visual entity linking, event compariso
 
 For temporal ordering, `--visual-events --config configs/visual_events.json` selects distinct moments, checks neighboring frames and earlier lookalikes, and tests each initial pass again with rotated labels and new seeds. Add `--group-views` for two unordered pairs of views and `--locate-evidence` for a denser review inside each proposed interval. This path requires raw video and a multimodal backend. Its extra checks incur model calls. See the [workflow guide](workflows/synth_pipeline.md#按画面变化出排序题) for limits and replay instructions.
 
-Use ffmpeg and ffprobe with a local vLLM model or an explicitly selected compatible multimodal HTTP endpoint. The H200 image must be built with the repository root as context (`docker build -f runtime/Dockerfile.h200 .`). Its entrypoint defaults to `VT2_MODE=synthesis`. Set `VT2_MODE=legacy-smoke` for the old two-detail smoke experiment. The old `runtime.batch_runner` utility only builds graphs from existing dense annotations.
+Use ffmpeg and ffprobe with a local vLLM model or an explicitly selected compatible multimodal HTTP endpoint. The H200 image must be built with the repository root as context (`docker build -f runtime/Dockerfile.h200 .`). Its entrypoint defaults to `VT2_MODE=synthesis`. Set `VT2_SYNTHESIS_MODE` to choose the controller and optionally set `VT2_AGENT_STEPS` for either agent mode. Set `VT2_MODE=legacy-smoke` for the old two-detail smoke experiment. The old `runtime.batch_runner` utility only builds graphs from existing dense annotations.
 
 ## Harbor evaluation and training utilities
 

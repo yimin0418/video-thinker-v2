@@ -113,8 +113,11 @@ def _compile(pick, draft, rng):
     return task
 
 
-def author_candidates(annotation, graph, ask, cfg):
+def author_candidates(annotation, graph, ask, cfg, *, seen_questions=None):
     """Create a bounded draft set and keep the pre-audit rejection reasons for inspection."""
+    # One video can be authored in several family-specific calls.
+    if seen_questions is None:
+        seen_questions = set()
     segments = {s['id']: s for s in annotation['segments']}
     frames = [Path(f['path']) for s in annotation['segments'] for f in s['frames']]
     counts, log, tasks = Counter(), [], []
@@ -148,9 +151,11 @@ def author_candidates(annotation, graph, ask, cfg):
         if not all(check[k] for k in ('grounded','distinct','faithful')):
             entry['reason'] = 'visual_review'
             continue
-        if any(_normalize(t['question'])==_normalize(task['question']) for t in tasks):
+        question = _normalize(task['question'])
+        if question in seen_questions:
             entry['reason'] = 'duplicate_question'
             continue
+        seen_questions.add(question)
         entry['reason'] = 'sent_to_audit'
         counts[family] += 1
         tasks.append(task)

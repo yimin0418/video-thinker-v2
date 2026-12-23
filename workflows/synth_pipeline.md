@@ -1,16 +1,73 @@
 # Video-Thinker v2 关系出题流程
 
-执行入口是 [synthesis.py](synthesis.py)。从仓库根目录运行，Python 3.9 及以上即可处理带观测的标注。命令行、批任务或其他程序都可以调用同一套流程。运行时不读取 Markdown，也不执行模型生成的指令。
+执行入口是 [synthesis.py](synthesis.py)。从仓库根目录运行，Python 3.9 及以上即可处理带观测的标注。命令行、批任务或其他程序都可以调用同一套流程。运行时无需 Claude Code、Codex 或 Markdown Skill。Python 加载提示词，校验模型返回的 JSON，不执行模型生成的代码。
 
 ## 先验证本地流程
 
 ```bash
+python3 -m workflows.synthesis --list-modes
 python3 -m workflows.synthesis --annotation source/dense_annotated/relations_fixture.json
 python3 -m workflows.synthesis --annotation source/dense_annotated/relations_fixture.json --replay
 python3 -m unittest discover -s tests -v
 ```
 
 这份文件是虚构事件标注，没有原片。运行会生成五类草稿和本地 Harbor 格式任务包。自检把预设答案交给评分程序，用模拟的 zoom 日志验证文件和答案格式。它不检验模型能力、原片事实或真实容器环境。
+
+## 选择控制模式
+
+`--mode` 决定**单个视频建图后，谁决定下一步做什么**。三种模式使用同一个入口、同一套出题工具和同一套验收程序。
+
+| 模式 | 谁发起出题 | 谁决定送审 | 能否根据审查结果调整下一步 |
+| --- | --- | --- | --- |
+| `workflow` 纯 Workflow，默认 | Python 按配置运行 | Python 将上限内的候选全部送审 | 固定流程 |
+| `hybrid` Workflow + Agent | Python 先生成全部候选 | Agent 可查看片段，一次选定一批题，也可全放弃 | 选定后由 Python 依次执行 |
+| `agent` Agent 主导 | Agent 自选允许的题型和顺序 | Agent 逐题提交 | 能看到状态和失败原因，再决定看片、换题型、继续送审或结束 |
+
+例如同一视频里有人给杯子倒水，又把杯子移到桌边。`workflow` 会按规则尝试状态变化、物体追踪等题型。`hybrid` 可以先检查杯子的画面，再只送审状态题。`agent` 可以先生成并提交状态题，发现单帧就能回答后，再尝试物体追踪题。
+
+下例使用已启动的本地多模态服务。将 `--mode agent` 换成 `--mode hybrid` 可试固定候选选题。使用 `--mode workflow` 时去掉 `--agent-steps`。
+
+```bash
+python3 -m workflows.synthesis --video /path/to/video.mp4 --grounded \
+  --mode agent --agent-steps 12 --backend http \
+  --base-url http://127.0.0.1:8000/v1 --model Qwen3-VL-8B-Instruct
+```
+
+- **出题范围**由输入、生成方法和配置共同决定。默认模板最多支持下文五类题。`--grounded` 缺少穷举计数所需的完整标注，最多四类。`--visual-events` 只提供排序题，换控制模式不会增加题型。
+- **动作边界**见 [控制器](agent_control.py) 和 [公共接口](control.py)。每类题最多发起一次生成，每个候选最多送审一次。每个事件最多检查一次，使用已有采样帧，最多三张，下一次决策可见。没有采样帧就只返回文字和时间信息。模型无法用动作改答案、修改阈值或直接标记通过。
+- **评审边界**由 Python 固定。提交后走原有的盲答、适用的复测和导出检查。控制请求和盲答请求相互隔离，默认复用同一个模型，仍有共同误判风险。关闭审查只会得到草稿。自动通过的题仍待人工复核。
+- **调用预算**按输入限制 Agent 决策次数，范围为 1 到 64，默认 12。到限后只保留已提交的题。生成、复核、盲答、重试都可能产生更多模型请求。两种 Agent 模式均需 `--backend http` 或 `--backend vllm`，回放时保留原参数。
+- **配置和部署**把 JSON 配置顶层的 `mode` 设为 `agent`，可加 `"agent_steps": 12`。旧配置缺少 `mode` 时默认使用 `workflow`。命令行优先。H200 入口保留任务类型 `VT2_MODE=synthesis`，用 `VT2_SYNTHESIS_MODE=agent` 和 `VT2_AGENT_STEPS=12` 指定控制器和步数。不同实验使用各自的检查点目录。
+
+## 注册新策略
+
+[注册表](modes.py) 以名称查找策略，记录所属控制模式、版本、说明和执行函数。新策略只需调用公共接口。下面的示例可在仓库根目录保存为 `my_runner.py`。
+
+```python
+from workflows.modes import register_mode
+from workflows.synthesis import main
+
+
+@register_mode("first_state", control="workflow", version="1",
+               description="Submit the first state-change candidate")
+def first_state(ctx):
+    if "state_change" in ctx.families:
+        candidates = ctx.generate("state_change")
+        if candidates:
+            ctx.submit(candidates[0]["id"])
+    ctx.stop("completed")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
+```bash
+python3 my_runner.py --list-modes
+python3 my_runner.py --mode first_state --annotation source/dense_annotated/relations_fixture.json
+```
+
+注册在当前 Python 进程内生效，需在解析参数之前导入策略。要使标准命令长期可见，在注册表中显式导入受信任的实现并注册。配置只选择已注册名称，重名会报错。自定义 Python 策略拥有进程权限。仓库外的实现发生变化时应更新 `version`，隔离旧记录。
 
 ## 使用视频或已有标注
 
@@ -48,7 +105,7 @@ python3 -m workflows.synthesis --annotation source/dense_annotated/demo_cooking_
 
 1. [提取与核对](../runtime/tools/grounding.py) 把全部采样帧及片段描述交给模型建立视频内的实体 ID 和轨迹。第二次请求用原图复核同一实体、同义动作、状态差异和真实位移。程序检查引用、排除有矛盾的片段，保留原值、图号及拒绝原因。不同事件即使涉及同一物体，也单独保留证据。
 2. [撰题](../runtime/tools/authoring.py) 在同一条轨迹选取三个不同动作或两个可比较的不同状态、位置、尝试结果。程序优先选择间隔大的独立片段，固定事实和证据。模型看到参考帧并撰写题干及错误选项的短语，程序分配动作标签或组合四项选择，推导答案。稀疏采样不生成穷举计数题。
-3. 模型在盲答前对照相关片段的图片核查题意、事实和干扰项。每个视频的 `authoring.json` 保存草稿、判断和拒绝原因。通过这一步仍须按照下文做盲答，复核与盲答若使用同一模型，仍须警惕共同误判。加 `--no-audit` 会跳过盲答，仍会调用模型撰题及核对画面。
+3. 模型在盲答前对照相关片段的图片核查题意、事实和干扰项。每个视频的 `authoring.json` 保存草稿、判断和拒绝原因。按题型分批生成时，各批记录在 `authoring/<family>.json`。通过这一步仍须按照下文做盲答，复核与盲答若使用同一模型，仍须警惕共同误判。加 `--no-audit` 会跳过盲答，仍会调用模型撰题及核对画面。
 
 ## 按画面变化出排序题
 
@@ -74,9 +131,9 @@ H200 的 vLLM 入口可设置 `VT2_VISUAL_EVENTS=1` 和 `VT2_CONFIG=configs/visu
 
 ## 默认模板路径
 
-1. Python 按配置均匀分段、采样并保留 JPEG。模型只描述帧、提取观测、建议语义蕴含边和回答盲测题。已有的观测和边优先使用。模型输出须通过类型、区间及引用校验。
+1. Python 按配置均匀分段、采样并保留 JPEG。模型描述帧、提取观测、建议语义蕴含边和回答盲测题。已有的观测和边优先使用。模型输出须通过类型、区间及引用校验。
 2. [建图](../runtime/tools/graph_builder.py) 合并互相蕴含的事件，计算 Allen 时间关系及等效证据区间。[关系规则](../runtime/tools/relations.py) 将观测绑定至事件，按实体、属性、比较维度分组。相同事件重复出现、证据区间重叠或时间顺序不明的组不用于出题。
-3. 程序从关系推导答案、选项和必需证据。每题保留 `relation`、`slot_ids`、`temporal_signature` 和简短的 `rationale`，供对照原标注。模型无权决定题型、通过条件、重试次数或导出路径。
+3. 程序从关系推导答案、选项和必需证据。每题保留 `relation`、`slot_ids`、`temporal_signature` 和简短的 `rationale`，供对照原标注。Agent 只能在配置允许的范围内行动。通过条件、重试次数和导出路径均由程序控制。
 
 | 题型 | 如何生成 | 如何判分 |
 | --- | --- | --- |
@@ -104,7 +161,9 @@ H200 的 vLLM 入口可设置 `VT2_VISUAL_EVENTS=1` 和 `VT2_CONFIG=configs/visu
 
 ## 断点与回放
 
-- 默认输出在 `artifacts/synthesis/`。每次常规运行更新当前批次的 `summary.json` 和 `candidates.jsonl`。后者含答案和审查数据，不能直接作为作答输入。给答题模型使用任务包的 `instruction.md` 和 `environment/workspace/`。
+- 默认模式输出在 `artifacts/synthesis/`，其他模式在其下的同名目录。显式指定 `--out-dir` 时按指定目录写入。每次常规运行更新该目录下的 `summary.json` 和 `candidates.jsonl`。后者含答案和审查数据，不能直接作为作答输入。给答题模型使用任务包的 `instruction.md` 和 `environment/workspace/`。
+- 汇总中 `generated` 统计进入候选池的题，`submitted` 统计提交次数，`candidates` 统计成功处理的输入所产出的题目记录，包含被拒绝的题。通过数看 `by_status.review`。没有产出时，`not_attempted` 表示没有尝试生成，`no_relations` 表示已尝试的题型中没有候选，`no_selection` 表示有候选但未提交。结合 `attempted_families` 和 `stop_reason` 查看原因。
+- `items/<id>/control.json` 记录模式、版本、决策、工具动作、候选摘要、提交结果和停止原因。回放时逐项比对。控制阶段出错会保留已执行步骤，跳过该输入的任务包导出。汇总的 `agent_steps` 只统计有效决策，`model_requests` 统计实际发起的模型请求，另列录制响应的复用数。
 - `items/<id>/` 按输入路径、内容、配置、代码、提示词和模型标识隔离，保存 `source.json`、`annotation.json`、`graph.json`、`frames/`、`calls/`、`tasks/` 和任务包。原地更换模型权重时同步更新 `--revision`。该参数仅用于隔离记录。
 - 每次模型调用保存提示词、图片摘要、采样设置、原始回复和失败原因。失败默认最多重试两次。单个输入失败会记录错误并继续后续输入，命令最终返回非零。用原命令重跑会复用完整标注和已校验响应，并重建后续产物。
 - 在原命令末尾添加 `--replay`。保留原输入、目录、模型参数和代码。程序从已完成的标注和留存的审查回复重建题目、答案及审查决定，并核对每题记录和 ID 清单。整个过程禁用新模型请求。缺记录或结果不一致则失败，仅写入 `replay.json`。新的模型采样可能因环境不同产生差异。

@@ -71,6 +71,43 @@ class GroundedWorkflowTests(unittest.TestCase):
             self.assertIn("requires raw video", result["inputs"][0]["error"])
             self.assertEqual(result["model_requests"], 0)
 
+    def test_agent_authors_only_on_demand_and_replays_each_family(self):
+        choices = iter([
+            dict(action="generate", family="object_tracking"),
+            dict(action="generate", family="state_change"),
+            dict(action="submit", id="c1"),
+            dict(action="finish"),
+        ])
+        stages = []
+
+        def reply(prompt, frames, sampling):
+            state = json.loads(prompt.rsplit("\n\n", 1)[1])
+            if state.get("mode") == "agent":
+                self.assertNotIn("conditional_count", state["remaining_families"])
+                action = next(choices)
+                stages.append(action.get("family", action["action"]))
+                if action["action"] == "finish":
+                    self.assertEqual(state["feedback"][0]["status"], "review")
+                return json.dumps(action)
+            if "records" in state and "groups" not in state:
+                stages.append("author")
+            return self.respond(prompt, frames, sampling)
+
+        backend = Mock()
+        backend.generate.side_effect = reply
+        args = [*self.argv, "--mode", "agent"]
+        with patch("runtime.tools.extraction.probe_duration", return_value=4), \
+                patch("runtime.tools.extraction.extract_frames_at_timestamps", side_effect=self.frames):
+            result = run(parse_args(args), backend=backend)
+        self.assertEqual(result["errors"], 0, result)
+        self.assertEqual(stages, ["object_tracking", "state_change", "author", "submit", "finish"])
+        self.assertEqual(result["by_status"], {"review": 1})
+        logs = self.out / "items" / result["inputs"][0]["item"] / "authoring"
+        self.assertEqual(read_json(logs / "object_tracking.json"), [])
+        self.assertEqual(len(read_json(logs / "state_change.json")), 1)
+        replay = run(parse_args([*args, "--replay"]), backend=backend)
+        self.assertEqual((replay["errors"], replay["model_requests"]), (0, 0))
+
     def test_complete_run_and_offline_replay_rejects_edited_draft(self):
         backend = Mock()
         backend.generate.side_effect = self.respond

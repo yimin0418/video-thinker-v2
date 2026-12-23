@@ -28,6 +28,13 @@ trap on_fail ERR
 export PYTHONPATH="/opt/vt2:${PYTHONPATH:-}"
 if [[ "$VT2_MODE" == "synthesis" ]]; then
   synthesis_args=(--media-dir "$MEDIA_DIR" --out-dir "$CHECKPOINT_DIR/synthesis")
+  # Keep the job type (synthesis vs. legacy-smoke) separate from per-video control.
+  if [[ -n "${VT2_SYNTHESIS_MODE:-}" ]]; then
+    synthesis_args+=(--mode "$VT2_SYNTHESIS_MODE")
+  fi
+  if [[ -n "${VT2_AGENT_STEPS:-}" ]]; then
+    synthesis_args+=(--agent-steps "$VT2_AGENT_STEPS")
+  fi
   if [[ "${VT2_GROUNDED:-0}" == "1" ]]; then
     synthesis_args+=(--grounded)
   fi

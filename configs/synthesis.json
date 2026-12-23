@@ -1,4 +1,5 @@
 {
+  "mode": "workflow",
   "seed": 42,
   "retries": 2,
   "sampling": {"segments": 8, "frames_per_segment": 3},

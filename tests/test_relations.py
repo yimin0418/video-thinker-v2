@@ -51,6 +51,8 @@ class TestRelations(unittest.TestCase):
             "slot_values": {"ev_4": "scored", "ev_6": "scored", "ev_8": "missed"},
         })
         for candidate in candidates:
+            self.assertEqual(build_candidates(self.graph, self.obs, families=[candidate["family"]]),
+                             [candidate])
             for slot in candidate["slot_ids"]:
                 self.assertIn(slot, candidate["relation"]["slot_values"])
 

@@ -22,7 +22,12 @@ FAMILIES = (
     "temporal_order", "state_change", "object_tracking",
     "conditional_count", "attempt_comparison",
 )
-_ATTRIBUTES = {"action", "state", "location", "attempt"}
+_ATTRIBUTES = {
+    "action": {"temporal_order"},
+    "state": {"state_change"},
+    "location": {"object_tracking"},
+    "attempt": {"conditional_count", "attempt_comparison"},
+}
 _UNKNOWN = {"unknown", "unclear", "n/a", "none", "null", "ambiguous", "unseen"}
 _ORDER_HINT = re.compile(r"\b(first|second|third|last|finally|then|next|before|after)\b|\d+:\d+", re.I)
 _BINARY_OUTCOMES = (("scored", "missed"), ("succeeded", "failed"), ("success", "failure"),
@@ -228,7 +233,7 @@ def _mine(subject, attribute, aspect, values, slots, complete, rng):
         }
 
 
-def build_candidates(graph: Dict, observations: List[Dict], seed: int = 42) -> List[Dict]:
+def build_candidates(graph: Dict, observations: List[Dict], seed: int = 42, *, families=FAMILIES) -> List[Dict]:
     """Join on subject, attribute and aspect, then derive answers in time order."""
     nodes = graph["canonical_nodes"]
     raw_segments = [{"id": raw} for n in nodes for raw in n["member_segments"]]
@@ -242,6 +247,10 @@ def build_candidates(graph: Dict, observations: List[Dict], seed: int = 42) -> L
     groups = defaultdict(list)
     location_counts = Counter()
     for obs in valid:
+        # Keep every observation of the requested attributes. Never count a subset
+        # of attempts or drop possible identities before binding locations.
+        if _ATTRIBUTES[obs["attribute"]].isdisjoint(families):
+            continue
         key = tuple(obs[field].casefold() for field in ("subject", "attribute", "aspect"))
         slot = canonical[obs["segment_id"]]
         groups[key].append((slot, obs))
@@ -270,6 +279,9 @@ def build_candidates(graph: Dict, observations: List[Dict], seed: int = 42) -> L
             })
         for candidate in _mine(subject, first["attribute"], first["aspect"], list(values.values()),
                                slots, all(r["complete"] for _, r in rows), rng):
+            # Both attempt families share the same seeded draws.
+            if candidate["family"] not in families:
+                continue
             sources = candidate.get("coverage_slot_ids", candidate["slot_ids"])
             candidate["relation"] = {
                 "subject": subject, "attribute": first["attribute"], "aspect": first["aspect"],
