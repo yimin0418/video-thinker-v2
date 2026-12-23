@@ -22,7 +22,7 @@ RUN pip install --no-cache-dir \
     pillow
 
 WORKDIR /opt/vt2_runtime
-COPY tools/ /opt/vt2_runtime/tools/
+COPY export/zoom_clip.py /opt/vt2_runtime/tools/zoom_clip.py
 ENV PYTHONPATH="/opt/vt2_runtime:${PYTHONPATH}"
 RUN chmod +x /opt/vt2_runtime/tools/zoom_clip.py \
     && ln -sf /opt/vt2_runtime/tools/zoom_clip.py /usr/local/bin/zoom_clip

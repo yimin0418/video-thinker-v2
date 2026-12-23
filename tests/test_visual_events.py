@@ -8,10 +8,11 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from runtime.model_calls import file_hash
-from runtime.tools import changes, landmarks, moments, onset
-from runtime.tools.keyframes import _select
-from workflows.confirmation import rotate
+from runtime.models.model_calls import file_hash
+from runtime.reasoning import changes
+from runtime.video import landmarks, moments, onset
+from runtime.video.keyframes import _select
+from runtime.evaluation.confirmation import rotate
 from workflows.synthesis import ROOT, configuration, parse_args, prepare
 
 

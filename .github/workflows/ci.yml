@@ -1,0 +1,40 @@
+name: Offline checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install local video tools
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+      - name: Check shell syntax and run tests
+        run: |
+          for script in scripts/*/*.sh runtime/h200_entrypoint.sh; do bash -n "$script"; done
+          python -m unittest discover -s tests -v
+      - name: Install and run the packaged CLI outside the checkout
+        run: |
+          python -m pip install --no-deps .
+          cd "$RUNNER_TEMP"
+          vt2 --list-modes
+          vt2 --manifest "$GITHUB_WORKSPACE/examples/seeds_manifest.jsonl"
+          vt2 --manifest "$GITHUB_WORKSPACE/examples/seeds_manifest.jsonl" --replay

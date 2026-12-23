@@ -22,22 +22,22 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from runtime.h200_smoke_runner import balanced_option_permutations, build_symmetric_2x2_mcq
-from runtime.tools.causal_audit import build_ffmpeg_mask_command, evaluate_causal_audit
-from runtime.tools.graph_builder import (
+from runtime.legacy.h200_smoke_runner import balanced_option_permutations, build_symmetric_2x2_mcq
+from runtime.legacy.causal_audit import build_ffmpeg_mask_command, evaluate_causal_audit
+from runtime.reasoning.graph_builder import (
     ALLEN_RELATIONS,
     allen_relation,
     build_video_reasoning_graph,
     certified_evidence_spans,
     sample_non_redundant_subsets,
 )
-from runtime.tools.harbor_exporter import export_harbor_task
-from runtime.tools.metrics import (
+from runtime.export.harbor_exporter import export_harbor_task
+from runtime.training.metrics import (
     check_visibility_contract,
     compute_lexicographic_advantage,
     compute_span_f1,
 )
-from runtime.tools.multimodal_adapter import select_self_bootstrapped_sft_traces
+from runtime.training.multimodal_adapter import select_self_bootstrapped_sft_traces
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -68,7 +68,7 @@ class TestVideoThinkerV2Pipeline(unittest.TestCase):
         self.assertEqual(seen, set(ALLEN_RELATIONS))
 
     def test_graph_canonicalization_and_antichain(self) -> None:
-        seed = json.loads((REPO_ROOT / "source/dense_annotated/demo_cooking_001.json").read_text())
+        seed = json.loads((REPO_ROOT / "examples/annotations/demo_cooking_001.json").read_text())
         graph = build_video_reasoning_graph(
             video_id=seed["video_id"],
             segments=seed["segments"],
@@ -230,11 +230,11 @@ class TestVideoThinkerV2Pipeline(unittest.TestCase):
         self.assertEqual(selected[0]["source"], "student_self_bootstrapped")
 
     def test_end_to_end_harbor_export_and_ci_verification(self) -> None:
-        task_spec = json.loads((REPO_ROOT / "artifacts/vt2_demo_cooking_001_q01.json").read_text())
+        task_spec = json.loads((REPO_ROOT / "examples/fixtures/vt2_demo_cooking_001_q01.json").read_text())
         dataset = tempfile.TemporaryDirectory()
         self.addCleanup(dataset.cleanup)
         dataset_root = Path(dataset.name)
-        zoom_src = REPO_ROOT / "runtime/tools/zoom_clip.py"
+        zoom_src = REPO_ROOT / "runtime/export/zoom_clip.py"
         task_dir = export_harbor_task(task_spec, dataset_root, zoom_src)
 
         # Verify standard Harbor files exist

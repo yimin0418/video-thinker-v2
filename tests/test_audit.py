@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from workflows.audit import audit_candidate
+from runtime.evaluation.audit import audit_candidate
 
 
 class TestAudit(unittest.TestCase):

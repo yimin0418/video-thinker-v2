@@ -3,11 +3,11 @@ import json
 import unittest
 from pathlib import Path
 
-from runtime.tools.graph_builder import build_video_reasoning_graph
-from runtime.tools.relations import FAMILIES, build_candidates, validate_observations
+from runtime.reasoning.graph_builder import build_video_reasoning_graph
+from runtime.reasoning.relations import FAMILIES, build_candidates, validate_observations
 
 
-FIXTURE = Path(__file__).resolve().parents[1] / "source/dense_annotated/relations_fixture.json"
+FIXTURE = Path(__file__).resolve().parents[1] / "examples/annotations/relations_fixture.json"
 
 
 class TestRelations(unittest.TestCase):

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from runtime.model_calls import Backend, ModelCalls, parse_response
+from runtime.models.model_calls import Backend, ModelCalls, parse_response
 
 
 class ModelCallTests(unittest.TestCase):
@@ -15,8 +15,8 @@ class ModelCallTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_response(raw)
 
-    @patch("runtime.model_calls.os.environ", {})
-    @patch("runtime.tools.vlm_client.urllib.request.urlopen")
+    @patch("runtime.models.model_calls.os.environ", {})
+    @patch("runtime.models.vlm_client.urllib.request.urlopen")
     def test_http_openai_request(self, urlopen):
         urlopen.return_value.__enter__.return_value.read.return_value = json.dumps(
             {"choices": [{"message": {"content": '{"answer":2}'}}]}).encode()
@@ -35,7 +35,7 @@ class ModelCallTests(unittest.TestCase):
         self.assertTrue(content[0]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
         self.assertEqual(content[1]["text"], "test question")
 
-    @patch("runtime.model_calls.os.environ", {"DEEPSEEK_API_KEY": "fake-flash", "VT2_API_KEY": "fake-vt2"})
+    @patch("runtime.models.model_calls.os.environ", {"DEEPSEEK_API_KEY": "fake-flash", "VT2_API_KEY": "fake-vt2"})
     @patch("urllib.request.urlopen", side_effect=AssertionError("Flash must use the no-redirect opener"))
     @patch("urllib.request.build_opener")
     def test_flash_request_and_recorded_usage(self, build_opener, urlopen):
@@ -63,7 +63,7 @@ class ModelCallTests(unittest.TestCase):
                 self.assertEqual(json.loads(record)["attempts"][0]["usage"], usage)
                 self.assertNotIn("fake-flash", record)
 
-    @patch("runtime.model_calls.os.environ", {"DEEPSEEK_API_KEY": "fake-flash"})
+    @patch("runtime.models.model_calls.os.environ", {"DEEPSEEK_API_KEY": "fake-flash"})
     @patch("urllib.request.build_opener", side_effect=AssertionError("unexpected Flash mode"))
     @patch("urllib.request.urlopen")
     def test_unofficial_urls_do_not_get_flash_credentials(self, urlopen, build_opener):
@@ -77,15 +77,15 @@ class ModelCallTests(unittest.TestCase):
                 self.assertNotIn("thinking", payload)
                 self.assertNotIn("response_format", payload)
 
-    @patch("runtime.model_calls.os.environ", {})
-    @patch("runtime.model_calls.OpenAICompatVLMClient")
+    @patch("runtime.models.model_calls.os.environ", {})
+    @patch("runtime.models.model_calls.OpenAICompatVLMClient")
     def test_flash_requires_credentials_before_connecting(self, client):
         backend = Backend(dict(backend="http", model="deepseek-flash", base_url="https://api.deepseek.com"))
         with self.assertRaisesRegex(ValueError, "DEEPSEEK_API_KEY"):
             backend.generate("Q", [], {})
         client.assert_not_called()
 
-    @patch("runtime.model_calls.LocalVllmRunner")
+    @patch("runtime.models.model_calls.LocalVllmRunner")
     def test_local_model_is_lazy_and_shared(self, cls):
         engine = Backend({"backend": "vllm", "model": "/opt/ml/input/data/model", "tp": 2})
         cls.assert_not_called()

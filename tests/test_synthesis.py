@@ -9,14 +9,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from runtime.model_calls import read_json, save_json
-from runtime.tools.causal_audit import evaluate_causal_audit
-from runtime.tools.relations import FAMILIES
-from runtime.tools.zoom_clip import inspect_clip
+from runtime.models.model_calls import read_json, save_json
+from runtime.legacy.causal_audit import evaluate_causal_audit
+from runtime.reasoning.relations import FAMILIES
+from runtime.export.zoom_clip import inspect_clip
 from workflows.synthesis import DEFAULT_CONFIG, ROOT, parse_args, run
 
 
-FIXTURE = ROOT / "source/dense_annotated/relations_fixture.json"
+FIXTURE = ROOT / "examples/annotations/relations_fixture.json"
 
 
 class SynthesisTests(unittest.TestCase):
@@ -39,7 +39,7 @@ class SynthesisTests(unittest.TestCase):
 
     def test_offline_harbor_all_families_and_replay(self):
         args = ("--annotation", str(self.demo))
-        with patch("runtime.model_calls.Backend.generate", side_effect=AssertionError):
+        with patch("runtime.models.model_calls.Backend.generate", side_effect=AssertionError):
             result = self.run_job(*args)
             self.assertEqual(result["by_status"], {"draft": 5})
             self.assertEqual(result["by_family"], dict.fromkeys(FAMILIES, 1))

@@ -1,0 +1,35 @@
+{
+  "task_id": "vt2_97d137d29625140e1915",
+  "video_id": "relations_fixture",
+  "task_type": "ordering",
+  "answer": "B,A,C",
+  "certified_evidence_spans": {
+    "ev_3": [
+      [
+        9.0,
+        13.0
+      ]
+    ],
+    "ev_5": [
+      [
+        21.0,
+        24.0
+      ]
+    ],
+    "ev_7": [
+      [
+        32.0,
+        38.0
+      ]
+    ]
+  },
+  "evidence_captions": {
+    "ev_3": "The coach in yellow touches her forehead.",
+    "ev_5": "The coach in yellow stretches both arms out to her sides.",
+    "ev_7": "The coach in yellow points at the ceiling."
+  },
+  "causal_audit": {
+    "passed": null,
+    "reason": "synthetic"
+  }
+}

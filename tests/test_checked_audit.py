@@ -5,8 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
-from runtime.model_calls import ModelCalls, read_json, save_json
-from workflows.checked_audit import checked_audit
+from runtime.models.model_calls import ModelCalls, read_json, save_json
+from runtime.evaluation.checked_audit import checked_audit
 
 
 class CheckedAuditTests(unittest.TestCase):

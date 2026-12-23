@@ -9,12 +9,12 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock
 
-from runtime.model_calls import read_json, save_json
-from runtime.tools.relations import FAMILIES
+from runtime.models.model_calls import read_json, save_json
+from runtime.reasoning.relations import FAMILIES
 from workflows.synthesis import DEFAULT_CONFIG, ROOT, parse_args, run
 
 
-FIXTURE = ROOT / "source/dense_annotated/relations_fixture.json"
+FIXTURE = ROOT / "examples/annotations/relations_fixture.json"
 INSPECT = {"action": "inspect", "event_id": "ev_1"}
 GENERATE = {"action": "generate", "family": "state_change"}
 SUBMIT = {"action": "submit", "id": "c1"}

@@ -1,0 +1,9 @@
+{
+  "video_id": "relations_fixture",
+  "video_uri": "synthetic://relations_fixture",
+  "duration_sec": 60.0,
+  "num_frames": 0,
+  "frame_timestamps_sec": [],
+  "note": "Initial sparse overview timestamps; use zoom_clip.py to inspect unseen gaps.",
+  "files": []
+}

@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from runtime.tools.harbor_exporter import export_harbor_task
+from runtime.export.harbor_exporter import export_harbor_task
 
 
-ZOOM = Path(__file__).resolve().parents[1] / "runtime/tools/zoom_clip.py"
+ZOOM = Path(__file__).resolve().parents[1] / "runtime/export/zoom_clip.py"
 
 
 class HarborAnswerTests(unittest.TestCase):

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from runtime.model_calls import read_json, save_json
+from runtime.models.model_calls import read_json, save_json
 from workflows.synthesis import DEFAULT_CONFIG, parse_args, run
 
 
@@ -96,8 +96,8 @@ class GroundedWorkflowTests(unittest.TestCase):
         backend = Mock()
         backend.generate.side_effect = reply
         args = [*self.argv, "--mode", "agent"]
-        with patch("runtime.tools.extraction.probe_duration", return_value=4), \
-                patch("runtime.tools.extraction.extract_frames_at_timestamps", side_effect=self.frames):
+        with patch("runtime.video.extraction.probe_duration", return_value=4), \
+                patch("runtime.video.extraction.extract_frames_at_timestamps", side_effect=self.frames):
             result = run(parse_args(args), backend=backend)
         self.assertEqual(result["errors"], 0, result)
         self.assertEqual(stages, ["object_tracking", "state_change", "author", "submit", "finish"])
@@ -111,8 +111,8 @@ class GroundedWorkflowTests(unittest.TestCase):
     def test_complete_run_and_offline_replay_rejects_edited_draft(self):
         backend = Mock()
         backend.generate.side_effect = self.respond
-        with patch("runtime.tools.extraction.probe_duration", return_value=4), \
-                patch("runtime.tools.extraction.extract_frames_at_timestamps", side_effect=self.frames):
+        with patch("runtime.video.extraction.probe_duration", return_value=4), \
+                patch("runtime.video.extraction.extract_frames_at_timestamps", side_effect=self.frames):
             summary = run(parse_args(self.argv), backend=backend)
         self.assertEqual(summary["errors"], 0)
         self.assertEqual(summary["by_status"], {"review": 1})

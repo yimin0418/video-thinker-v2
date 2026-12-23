@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from runtime.tools.authoring import _compile, _facts, author_candidates
-from runtime.tools.graph_builder import build_video_reasoning_graph
+from runtime.reasoning.authoring import _compile, _facts, author_candidates
+from runtime.reasoning.graph_builder import build_video_reasoning_graph
 
 
 class TestAuthoring(unittest.TestCase):

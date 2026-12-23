@@ -8,10 +8,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from runtime.tools.extraction import enrich_annotation, extract_annotation
+from runtime.video.extraction import enrich_annotation, extract_annotation
 
 
-DEMO = Path(__file__).resolve().parents[1] / "source/dense_annotated/demo_cooking_001.json"
+DEMO = Path(__file__).resolve().parents[1] / "examples/annotations/demo_cooking_001.json"
 
 
 class TestExtraction(unittest.TestCase):
@@ -63,8 +63,8 @@ class TestExtraction(unittest.TestCase):
                 enrich_annotation({**self.demo, **fields}, ask)
         ask.assert_not_called()
 
-    @patch("runtime.tools.extraction.probe_duration", return_value=4)
-    @patch("runtime.tools.extraction.extract_frames_at_timestamps")
+    @patch("runtime.video.extraction.probe_duration", return_value=4)
+    @patch("runtime.video.extraction.extract_frames_at_timestamps")
     def test_bad_sampling_config_and_missing_frames(self, extract, probe):
         ask = Mock()
         with tempfile.TemporaryDirectory() as tmp:

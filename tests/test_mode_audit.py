@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
-from runtime.model_calls import ModelCalls
+from runtime.models.model_calls import ModelCalls
 from workflows.synthesis import process
 
 if __package__:

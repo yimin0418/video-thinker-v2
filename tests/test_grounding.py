@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from runtime.tools.grounding import ground_annotation, resolve_events
+from runtime.video.grounding import ground_annotation, resolve_events
 
 
 class TestGrounding(unittest.TestCase):

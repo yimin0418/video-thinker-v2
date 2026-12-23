@@ -7,8 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from runtime.model_calls import read_json, save_json
-from workflows import modes
+from runtime.models.model_calls import read_json, save_json
+from workflows import registry
 from workflows.synthesis import DEFAULT_CONFIG, ROOT, configuration, parse_args, run
 
 
@@ -17,7 +17,7 @@ class ModeRegistryTests(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.argv = ["--annotation", str(ROOT / "source/dense_annotated/relations_fixture.json"),
+        self.argv = ["--annotation", str(ROOT / "examples/annotations/relations_fixture.json"),
                      "--out-dir", str(self.root)]
 
     def test_catalog_can_be_queried_without_input(self):
@@ -29,8 +29,20 @@ class ModeRegistryTests(unittest.TestCase):
         self.assertEqual({m["name"]: m["uses_agent"] for m in catalog},
                          {"workflow": False, "hybrid": True, "agent": True})
         for row in catalog:
-            mode = modes.get_mode(row["name"])
+            mode = registry.get_mode(row["name"])
             self.assertEqual((row["control"], row["version"]), (mode.control, mode.version))
+
+    def test_legacy_imports_share_the_same_controllers_and_registrations(self):
+        from workflows import agent_control, base, control, modes
+
+        self.assertIs(control.ControlContext, base.ControlContext)
+        self.assertIs(registry.get_mode("workflow").run, modes.workflow)
+        self.assertIs(registry.get_mode("hybrid").run, agent_control.hybrid)
+        self.assertIs(registry.get_mode("agent").run, agent_control.agent)
+        with patch.dict(registry._registry):
+            modes.register_mode("legacy", control="workflow", version="1",
+                                description="Use the legacy import")(modes.workflow)
+            self.assertIs(registry.get_mode("legacy"), modes.get_mode("legacy"))
 
     def test_registered_controller_uses_shared_tools_and_has_versioned_cache(self):
         def first_state(ctx):
@@ -42,9 +54,9 @@ class ModeRegistryTests(unittest.TestCase):
 
         keys = []
         for version in ("1", "2"):
-            with patch.dict(modes._registry):
-                register = modes.register_mode("first_state", control="workflow",
-                                               description="Try a state change", version=version)
+            with patch.dict(registry._registry):
+                register = registry.register_mode("first_state", control="workflow",
+                                                  description="Try a state change", version=version)
                 register(first_state)
                 with self.assertRaisesRegex(ValueError, "already registered"):
                     register(first_state)
@@ -58,10 +70,10 @@ class ModeRegistryTests(unittest.TestCase):
                 keys.append(result["inputs"][0]["item"])
         self.assertNotEqual(*keys)
         with self.assertRaises(ValueError):
-            modes.get_mode("first_state")
+            registry.get_mode("first_state")
         for name, control in [("../bad", "agent"), ("valid", "unknown")]:
             with self.assertRaises(ValueError):
-                modes.register_mode(name, control=control, description="invalid", version="1")
+                registry.register_mode(name, control=control, description="invalid", version="1")
 
     def test_config_and_cli_precedence_and_invalid_modes(self):
         path = self.root / "config.json"

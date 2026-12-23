@@ -1,0 +1,16 @@
+**
+!runtime/
+!runtime/**
+!workflows/
+!workflows/**
+!configs/
+!configs/**
+!prompts/
+!prompts/**
+!scripts/
+!scripts/h200/
+!scripts/h200/entrypoint.sh
+**/__pycache__/
+**/.DS_Store
+**/.env*
+**/*.mp4

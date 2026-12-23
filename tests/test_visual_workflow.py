@@ -10,10 +10,10 @@ from copy import deepcopy
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from runtime.model_calls import ModelCalls, file_hash, read_json
-from runtime.tools.changes import render_order
-from runtime.tools.locate import _inspect, _score_schema, _single_schema, locate
-from workflows.confirmation import confirm
+from runtime.models.model_calls import ModelCalls, file_hash, read_json
+from runtime.reasoning.changes import render_order
+from runtime.video.locate import _inspect, _score_schema, _single_schema, locate
+from runtime.evaluation.confirmation import confirm
 from workflows.synthesis import DEFAULT_CONFIG, configuration, parse_args, process
 
 
@@ -199,7 +199,7 @@ class ReviewTests(unittest.TestCase):
             validate(r)
             return r
 
-        with patch("runtime.tools.locate._capture", side_effect=capture):
+        with patch("runtime.video.locate._capture", side_effect=capture):
             output = locate(q, self.work, ask)
         self.assertFalse(output["agrees"])
         self.assertEqual(output["detected_order"], "B,A")
